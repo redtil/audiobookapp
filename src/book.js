@@ -1,5 +1,6 @@
 import JSZip from "jszip";
 import { unglueChapters } from "./unglue.js";
+import { MAX_CHAPTER_CHARS } from "./limits.js";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import pdfWorkerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 
@@ -19,11 +20,49 @@ export async function readBook(file) {
   }
   else throw new Error("Please choose a PDF or EPUB file.");
 
-  const chapters = raw.chapters
+  const chapters = splitLongChapters(raw.chapters
     .map((c) => ({ title: c.title, paras: splitSentences(c.text) }))
-    .filter((c) => c.paras.length);
+    .filter((c) => c.paras.length));
   if (!chapters.length) throw new Error("No readable text was found in this book.");
   return { title: raw.title, chapters };
+}
+
+// Chapters longer than about an hour of listening are split into parts:
+// each chapter's audio is made in one go on one machine and saved as one
+// file, which can't be many hours long (and the work is shared out by
+// chapter, so smaller chapters finish sooner). Splits fall between
+// paragraphs, or between sentences in a very long paragraph.
+const parasChars = (paras) => paras.reduce((n, p) => n + p.reduce((m, s) => m + s.length, 0), 0);
+
+export function splitLongChapters(chapters, max = MAX_CHAPTER_CHARS) {
+  return chapters.flatMap((c) => {
+    const size = parasChars(c.paras);
+    if (size <= max) return [c];
+    const count = Math.ceil(size / max);
+    const target = size / count;
+    // Paragraphs too long to fit a part are cut into runs of sentences.
+    const paras = c.paras.flatMap((p) => {
+      if (parasChars([p]) <= target / 2) return [p];
+      const runs = [[]];
+      let n = 0;
+      for (const s of p) {
+        if (n + s.length > target / 4 && runs.at(-1).length) runs.push([]), (n = 0);
+        runs.at(-1).push(s);
+        n += s.length;
+      }
+      return runs;
+    });
+    const parts = [[]];
+    let n = 0;
+    for (const p of paras) {
+      const len = parasChars([p]);
+      // Close this part when adding the paragraph would take it further past the target than not.
+      if (parts.at(-1).length && parts.length < count && n + len / 2 > target) parts.push([]), (n = 0);
+      parts.at(-1).push(p);
+      n += len;
+    }
+    return parts.map((ps, k) => ({ title: `${c.title} (${k + 1} of ${parts.length})`, paras: ps }));
+  });
 }
 
 // Named by its content, so the same book opened on two devices matches.

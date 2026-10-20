@@ -1,4 +1,4 @@
-import { readBook, bookIdFor } from "./book.js";
+import { readBook, bookIdFor, splitLongChapters } from "./book.js";
 import * as db from "./db.js";
 import { Library, mergeLibraries, isRemoved } from "./cloud.js";
 import { Player, cached, forgetAudio } from "./player.js";
@@ -403,10 +403,12 @@ async function openBook(id) {
   const e = entry(id);
   if (!e) return;
   let rec = await db.getBook(id);
+  // Another device may have split its chapters since this one saved it.
+  if (rec && (rec.textAt || 0) < (e.textAt || 0)) rec = null;
   if (!rec) {
     try {
       el.syncState.textContent = "Opening…";
-      rec = await cloud.downloadBook(id);
+      rec = { ...(await cloud.downloadBook(id)), textAt: e.textAt || 0 };
       await db.putBook(rec);
       el.syncState.textContent = "";
     } catch (err) {
@@ -577,9 +579,35 @@ el.voiceSel.addEventListener("change", () => {
   }
 });
 
+// Books added before long chapters were split: split them now, before
+// preparing. Audio made for the old chapters doesn't fit the new ones (and
+// its long chapters could never be finished), so it's cleared first.
+async function fitChapters() {
+  const split = splitLongChapters(book.chapters);
+  if (split.length === book.chapters.length) return;
+  const id = book.id;
+  setupStatus("Splitting long chapters into parts…");
+  if (!el.workPanel.hidden) el.workInfo.textContent = "Splitting long chapters into parts…";
+  await cloud.pause(id);
+  // A stopped run can still save a chapter as it winds down: wait for it to end.
+  for (let k = 0; k < 40 && (await cloud.activeRuns(id)).length; k++) await new Promise((r) => setTimeout(r, 3000));
+  await cloud.deleteAudio(id);
+  const textAt = Date.now();
+  const rec = { id, title: book.title, chapters: split };
+  await cloud.replaceBook(rec);
+  book = { ...rec, textAt };
+  await db.putBook(book);
+  delete status[id];
+  updateEntry(id, { chapters: split.length, sizes: chapterSizes(book), textAt, pos: { ch: 0, i: 0, at: textAt } }, 0);
+  el.tocList.innerHTML = book.chapters.map((c, i) => `<li><button data-ch="${i}">${esc(c.title)}</button></li>`).join("");
+  shownCh = -1;
+  showChapter(0);
+}
+
 async function startPreparing(voice) {
   const id = book.id;
   try {
+    await fitChapters();
     await cloud.startPreparing(id, voice);
   } catch (err) {
     if (book?.id === id) {

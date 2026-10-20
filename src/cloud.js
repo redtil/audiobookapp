@@ -97,6 +97,13 @@ export class Library {
     }
   }
 
+  // Replaces a book's text (when its chapters are split differently).
+  async replaceBook(book) {
+    const path = `books/${book.id}.json`;
+    const existing = await this.call(`/repos/${this.dataRepo}/contents/${path}`, { ok404: true });
+    await this.putFile(path, JSON.stringify(book), existing?.sha, "Update a book");
+  }
+
   async downloadBook(id) {
     const res = await this.call(`/repos/${this.dataRepo}/contents/books/${id}.json`, { raw: true });
     return res.json();
@@ -211,7 +218,7 @@ export class Library {
 
 // ---------- merging (pure) ----------
 // Entry: { id, title, chapters, total, chars, addedAt, deletedAt,
-//          voice, ready, seconds, audioAt, startedAt, eta: { at, seconds }, failedAt,
+//          voice, ready, seconds, audioAt, startedAt, eta: { at, seconds }, failedAt, textAt,
 //          pos: { ch, i, at }, finished, finishedAt }
 
 const newer = (a, b, key) => ((a?.[key] || 0) >= (b?.[key] || 0) ? a : b);
@@ -220,11 +227,15 @@ function mergeEntry(a, b) {
   if (!a) return b;
   if (!b) return a;
   const base = newer(a, b, "addedAt");
+  const text = newer(a, b, "textAt"); // the chapters, if they were split again
   const pos = newer(a.pos, b.pos, "at");
   const fin = newer(a, b, "finishedAt");
   const audio = newer(a, b, "audioAt");
   return {
     ...base,
+    chapters: text.chapters,
+    sizes: text.sizes,
+    textAt: text.textAt,
     pos,
     finished: fin.finished,
     finishedAt: fin.finishedAt,

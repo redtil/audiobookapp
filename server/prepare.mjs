@@ -17,6 +17,7 @@
 
 import { loadVoice, trimSilence, encodeMp3, toInt16, SAMPLE_RATE } from "./voice.mjs";
 import { planParts } from "../src/plan.js";
+import { MAX_CHAPTER_CHARS } from "../src/limits.js";
 import { readBook, audioFiles, audioBranches, deleteBranch, readBlob, ownBranch, output, updateLibraryEntry } from "./library.mjs";
 import { mixChapter, LEVELS, levelFile, MIX_VERSION } from "./mix.mjs";
 
@@ -55,6 +56,11 @@ async function plan() {
   }
   const files = await audioFiles();
   const sizes = book.chapters.map(chapterChars);
+  // The app splits chapters into parts of about an hour; a chapter many
+  // hours long can't be made in one go (or saved as one file), so stop now
+  // rather than hours in.
+  const tooLong = sizes.findIndex((n) => n > MAX_CHAPTER_CHARS * 2);
+  if (tooLong >= 0) throw new Error(`Chapter ${tooLong} is too long to make in one piece (${sizes[tooLong]} characters); open the book in the app and prepare it again to split it.`);
   const all = book.chapters.map((_, ch) => ch);
   const voiced = chaptersWith(files);
   const todo = all.filter((ch) => !voiced.has(ch));
