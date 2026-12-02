@@ -10,6 +10,9 @@ permissions:
 concurrency:
   group: pages
   cancel-in-progress: true
+env:
+  # The voice samples are made on the CPU: skip ONNX Runtime's GPU download.
+  ONNXRUNTIME_NODE_INSTALL_CUDA: skip
 jobs:
   deploy:
     runs-on: ubuntu-latest

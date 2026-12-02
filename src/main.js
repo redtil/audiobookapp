@@ -451,6 +451,14 @@ async function showBookState() {
       return;
     }
     if (book !== myBook) return;
+    // When the run has ended, read the library again: the server may have
+    // finished the book, or cleared it after a failure.
+    if (!status[myBook.id]?.running) {
+      await syncNow();
+      if (book !== myBook) return;
+      const e = entry(myBook.id);
+      if (e.ready || !e.voice) return showBookState();
+    }
     if (entry(myBook.id).ready) return showBookState();
     showWork();
   };

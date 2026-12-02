@@ -27,6 +27,9 @@ env:
   BOOK: ${{ inputs.book }}
   VOICE: ${{ inputs.voice }}
   MUSIC: ${{ inputs.music }}
+  # The voice runs on the CPU: don't download ONNX Runtime's GPU build (its
+  # download link went missing, failing every install).
+  ONNXRUNTIME_NODE_INSTALL_CUDA: skip
 jobs:
   plan:
     runs-on: ubuntu-latest
